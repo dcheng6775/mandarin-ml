@@ -7,7 +7,7 @@ import csv
 import random
 from collections import defaultdict, Counter
 
-random.seed(17)
+random.seed(18)
 
 with open("data/characters.csv", encoding="utf-8") as f:
     rows = list(csv.DictReader(f))
