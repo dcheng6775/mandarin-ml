@@ -1,23 +1,24 @@
-# Runs a baseline test for predicting pronunciation of pictophonetic characters. 
-# 80% of valid pictophonetic characters from data/characters.csv are used as a training set. 
-# We group them by their phonetic part, and take the most common pinyin pronunciation and tone and set that as the prediction for all characters with that phonetic
-# We check the accuracy of this prediction system on the 20% of the pictophonetic characters we are using for testing. 
+# Runs a baseline test for predicting pronunciation of pictophonetic characters.
+# Takes separate training and testing CSV files as inputs.
+#
+# We group training characters by their phonetic part, and take the
+# most common pinyin pronunciation and tone as the prediction for
+# all test characters with that phonetic.
 
 import csv
-import random
 from collections import defaultdict, Counter
 
-random.seed(18)
+# Ask the user for training and testing filenames
+trainFile = "data/" + input("Enter training file name: ")
+testFile = "data/" + input("Enter testing file name: ")
 
-with open("data/characters.csv", encoding="utf-8") as f:
-    rows = list(csv.DictReader(f))
+# Load training data
+with open(trainFile, encoding="utf-8") as f:
+    train = list(csv.DictReader(f))
 
-# Split into training and testing data.
-random.shuffle(rows)
-
-split = int(len(rows) * 0.8)
-train = rows[:split]
-test = rows[split:]
+# Load testing data
+with open(testFile, encoding="utf-8") as f:
+    test = list(csv.DictReader(f))
 
 # Learn pronunciation patterns from training data only.
 families = defaultdict(list)
@@ -64,6 +65,8 @@ for row in test:
 
 n = len(test)
 
+# Display results
+print("\n--- Baseline Results ---")
 print("Training examples:", len(train))
 print("Testing examples:", n)
 print("Covered test examples:", covered)
