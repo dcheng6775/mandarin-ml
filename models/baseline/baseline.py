@@ -1,78 +1,135 @@
+
 # Runs a baseline test for predicting pronunciation of pictophonetic characters.
-# Takes separate training and testing CSV files as inputs.
-#
-# We group training characters by their phonetic part, and take the
-# most common pinyin pronunciation and tone as the prediction for
-# all test characters with that phonetic.
+# Groups training characters by their phonetic component and predicts
+# the most common syllable and tone for each phonetic family.
+# For unseen phonetic families, uses the global majority syllable and tone.
 
 import csv
 from collections import defaultdict, Counter
+import pandas as pd
 
-# Ask the user for training and testing filenames
-trainFile = "data/" + input("Enter training file name: ")
-testFile = "data/" + input("Enter testing file name: ")
+def main():
 
-# Load training data
-with open(trainFile, encoding="utf-8") as f:
-    train = list(csv.DictReader(f))
+    # Ask the user for training and testing filenames
+    print("Note: Enter filenames relative to the project root folder.")
 
-# Load testing data
-with open(testFile, encoding="utf-8") as f:
-    test = list(csv.DictReader(f))
+    trainFile = "data/" + input("Enter training file name: ")
+    testFile = "data/" + input("Enter testing file name: ")
 
-# Learn pronunciation patterns from training data only.
-families = defaultdict(list)
+    # Load training data
+    with open(trainFile, encoding="utf-8") as f:
+        train = list(csv.DictReader(f))
 
-for row in train:
-    families[row["phonetic"]].append(row)
+    # Load testing data
+    with open(testFile, encoding="utf-8") as f:
+        test = list(csv.DictReader(f))
 
-syllable_predictions = {}
-tone_predictions = {}
+    # Calculate global majority predictions
+    global_syllable_counts = Counter(r["syllable"] for r in train)
+    global_tone_counts = Counter(r["tone"] for r in train)
 
-for phonetic, members in families.items():
-    syllable_predictions[phonetic] = Counter(
-        r["syllable"] for r in members
-    ).most_common(1)[0][0]
+    global_syllable, global_syllable_count = global_syllable_counts.most_common(1)[0]
+    global_tone, global_tone_count = global_tone_counts.most_common(1)[0]
 
-    tone_predictions[phonetic] = Counter(
-        r["tone"] for r in members
-    ).most_common(1)[0][0]
+    global_syllable_prob = global_syllable_count / len(train)
+    global_tone_prob = global_tone_count / len(train)
 
-# Evaluate on test data.
-syllable_correct = 0
-tone_correct = 0
-exact_correct = 0
-covered = 0
+    # Group training characters by their phonetic component
+    families = defaultdict(list)
 
-for row in test:
-    phonetic = row["phonetic"]
+    for row in train:
+        families[row["phonetic"]].append(row)
 
-    if phonetic not in syllable_predictions:
-        continue
+    # Learn the most common syllable and tone for each family
+    syllable_predictions = {}
+    tone_predictions = {}
+    syllable_probs = {}
+    tone_probs = {}
 
-    covered += 1
+    for phonetic, members in families.items():
 
-    pred_syllable = syllable_predictions[phonetic]
-    pred_tone = tone_predictions[phonetic]
+        syllable_counts = Counter(r["syllable"] for r in members)
+        tone_counts = Counter(r["tone"] for r in members)
 
-    syllable_correct += pred_syllable == row["syllable"]
-    tone_correct += pred_tone == row["tone"]
+        predicted_syllable, syllable_count = syllable_counts.most_common(1)[0]
+        predicted_tone, tone_count = tone_counts.most_common(1)[0]
 
-    exact_correct += (
-        pred_syllable == row["syllable"]
-        and pred_tone == row["tone"]
-    )
+        syllable_predictions[phonetic] = predicted_syllable
+        tone_predictions[phonetic] = predicted_tone
 
-n = len(test)
+        syllable_probs[phonetic] = syllable_count / len(members)
+        tone_probs[phonetic] = tone_count / len(members)
 
-# Display results
-print("\n--- Baseline Results ---")
-print("Training examples:", len(train))
-print("Testing examples:", n)
-print("Covered test examples:", covered)
-print("Coverage:", round(covered / n * 100, 2), "%")
+    # Evaluate on test data
+    results = []
 
-if covered:
-    print("Syllable accuracy:", round(syllable_correct / covered * 100, 2), "%")
-    print("Tone accuracy:", round(tone_correct / covered * 100, 2), "%")
-    print("Exact Pinyin accuracy:", round(exact_correct / covered * 100, 2), "%")
+    syllable_correct = 0
+    tone_correct = 0
+    exact_correct = 0
+    fallback_count = 0
+
+    for row in test:
+
+        phonetic = row["phonetic"]
+
+        # Use global majority predictions for unseen phonetic families
+        if phonetic not in syllable_predictions:
+
+            pred_syllable = global_syllable
+            pred_tone = global_tone
+
+            syllable_prob = global_syllable_prob
+            tone_prob = global_tone_prob
+
+            fallback_count += 1
+
+        else:
+
+            pred_syllable = syllable_predictions[phonetic]
+            pred_tone = tone_predictions[phonetic]
+
+            syllable_prob = syllable_probs[phonetic]
+            tone_prob = tone_probs[phonetic]
+
+        actual_syllable = row["syllable"]
+        actual_tone = row["tone"]
+
+        # Update accuracy counts
+        syllable_correct += pred_syllable == actual_syllable
+        tone_correct += pred_tone == actual_tone
+
+        exact_correct += (
+            pred_syllable == actual_syllable
+            and pred_tone == actual_tone
+        )
+
+        # Store individual predictions
+        results.append({
+            "Character": row["character"],
+            "Predicted Tone": pred_tone,
+            "True Tone": actual_tone,
+            "Prob of Tone Prediction": tone_prob,
+            "Predicted Pinyin": pred_syllable,
+            "True Pinyin": actual_syllable,
+            "Prob of Pinyin Prediction": syllable_prob
+        })
+
+    # Calculate metrics
+    n = len(test)
+
+    tone_accuracy = tone_correct / n if n > 0 else 0
+    pron_accuracy = syllable_correct / n if n > 0 else 0
+    exact_accuracy = exact_correct / n if n > 0 else 0
+
+    # Save predictions to CSV
+    results_df = pd.DataFrame(results)
+    results_df.to_csv("data/baseline_results.csv", index=False)
+
+    # Display results
+    print("Tone accuracy:", round(tone_accuracy * 100, 2), "%")
+    print("Pronunciation accuracy:", round(pron_accuracy * 100, 2), "%")
+    print("Exact Pinyin accuracy:", round(exact_accuracy * 100, 2), "%")
+
+
+if __name__ == "__main__":
+    main()
